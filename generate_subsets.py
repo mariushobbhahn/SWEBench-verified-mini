@@ -1,3 +1,4 @@
+from typing import Optional
 from pathlib import Path
 import json
 import pandas as pd
@@ -47,7 +48,8 @@ def compute_kmeans(data: pd.DataFrame, n_clusters: int, random_state: int = 42) 
     kmeans.fit(data)
     return kmeans.labels_, kmeans.cluster_centers_
 
-def draw_representative_sample(data: pd.DataFrame, labels: np.ndarray, n: int, random_state: int = 1) -> pd.DataFrame:
+def draw_representative_sample(data: pd.DataFrame, labels: np.ndarray, n: int, random_state: int = 1,
+                               centroids: Optional[np.ndarray] = None) -> pd.DataFrame:
     """
     Draw N representative datapoints based on k-means clustering labels.
     First selects the point closest to each cluster centroid,
@@ -58,6 +60,8 @@ def draw_representative_sample(data: pd.DataFrame, labels: np.ndarray, n: int, r
     - labels: Cluster labels for each data point
     - n: Number of representative datapoints to draw
     - random_state: Random seed for reproducibility
+    - centroids: Cluster centers matching `labels` (row i is the center of label i).
+      If None, each cluster's mean is used.
     
     Returns:
     - DataFrame containing the representative sample
@@ -71,14 +75,16 @@ def draw_representative_sample(data: pd.DataFrame, labels: np.ndarray, n: int, r
     remaining_data = data.copy()
     remaining_indices = np.ones(len(data), dtype=bool)
     
-    kmeans = KMeans(n_clusters=n_clusters, random_state=random_state)
-    kmeans.fit(data_numeric)
-    centroids = kmeans.cluster_centers_
+    # The centroids must come from the same clustering as `labels`: a second
+    # KMeans fit numbers its clusters differently, so its centers don't line up.
+    if centroids is None:
+        centroids = np.stack([data_numeric[labels == label].mean().values for label in unique_labels])
     
     # Select points closest to centroids
-    for label, centroid in zip(unique_labels, centroids):
+    for label in unique_labels:
         cluster_mask = labels == label
         cluster_data_numeric = data_numeric[cluster_mask]
+        centroid = centroids[label]
         
         # Calculate distances to centroid
         distances = np.linalg.norm(cluster_data_numeric - centroid, axis=1)
@@ -250,12 +256,12 @@ def main() -> None:
     
     # Generate clusters
     n_clusters = 10
-    labels, _ = compute_kmeans(data_numeric, n_clusters)
+    labels, centroids = compute_kmeans(data_numeric, n_clusters)
     #print("Label counts:", np.bincount(labels))
     
     # Generate samples
     n_samples = 50
-    representative_sample = draw_representative_sample(data, labels, n_samples, random_state=1)
+    representative_sample = draw_representative_sample(data, labels, n_samples, random_state=1, centroids=centroids)
     size_optimized_sample = optimize_cluster_selection(data, labels, n_samples)
     random_sample = get_random_sample(data, n_samples, random_state=1)
     
